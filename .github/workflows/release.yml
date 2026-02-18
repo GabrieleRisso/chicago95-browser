@@ -1,0 +1,293 @@
+name: Build Release Packages
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # ────────────────────────────────────────────────────
+  # Linux packages (Ubuntu runner for .deb, .tar.gz, extension.zip)
+  # ────────────────────────────────────────────────────
+  linux-deb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build .deb and .tar.gz
+        run: |
+          set -e
+          NAME="cde-web-navigator"
+          VERSION="4.0"
+          DIST="dist"
+          mkdir -p "$DIST"
+
+          # Extension zip
+          cd extension && zip -r "../$DIST/${NAME}-${VERSION}-extension.zip" . && cd ..
+
+          # tar.gz
+          STAGE="$DIST/staging/${NAME}-${VERSION}"
+          mkdir -p "$STAGE"
+          cp -r extension install.sh launch.sh README.md LICENSE "$STAGE/"
+          chmod +x "$STAGE/install.sh" "$STAGE/launch.sh"
+          cd "$DIST/staging" && tar czf "../${NAME}-${VERSION}-linux-x86_64.tar.gz" "${NAME}-${VERSION}" && cd ../..
+
+          # .deb
+          DEB="$DIST/deb-root"
+          mkdir -p "$DEB/DEBIAN" "$DEB/opt/${NAME}" "$DEB/usr/bin" "$DEB/usr/share/applications" "$DEB/usr/share/icons/hicolor/128x128/apps"
+          cp -r extension launch.sh README.md LICENSE "$DEB/opt/${NAME}/"
+          chmod +x "$DEB/opt/${NAME}/launch.sh"
+          cp extension/icons/ext-128.png "$DEB/usr/share/icons/hicolor/128x128/apps/${NAME}.png"
+
+          cat > "$DEB/usr/bin/${NAME}" << 'EOF'
+          #!/bin/bash
+          exec bash /opt/cde-web-navigator/launch.sh "$@"
+          EOF
+          chmod +x "$DEB/usr/bin/${NAME}"
+
+          cat > "$DEB/usr/share/applications/${NAME}.desktop" << EOF
+          [Desktop Entry]
+          Name=CDE Web Navigator
+          Exec=${NAME} %U
+          Icon=${NAME}
+          Terminal=false
+          Type=Application
+          Categories=Network;WebBrowser;
+          EOF
+
+          SIZE=$(du -sk "$DEB/opt/${NAME}" | cut -f1)
+          cat > "$DEB/DEBIAN/control" << EOF
+          Package: ${NAME}
+          Version: ${VERSION}
+          Architecture: all
+          Depends: google-chrome-stable | chromium-browser | chromium
+          Maintainer: Gabriele Risso
+          Description: Retro CDE/Motif browser shell for Chrome
+          Installed-Size: ${SIZE}
+          EOF
+
+          dpkg-deb --build "$DEB" "$DIST/${NAME}-${VERSION}-linux-x86_64.deb"
+          rm -rf "$DIST/staging" "$DIST/deb-root"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-deb-packages
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
+            dist/*-extension.zip
+
+  # ────────────────────────────────────────────────────
+  # RPM (Fedora runner)
+  # ────────────────────────────────────────────────────
+  linux-rpm:
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: dnf install -y rpm-build zip
+
+      - name: Build .rpm
+        run: |
+          set -e
+          NAME="cde-web-navigator"
+          VERSION="4.0"
+          mkdir -p dist rpmbuild/{BUILD,RPMS,SPECS,SOURCES}
+
+          # Source tarball
+          STAGE="${NAME}-${VERSION}"
+          mkdir -p "$STAGE"
+          cp -r extension install.sh launch.sh README.md LICENSE "$STAGE/"
+          tar czf "rpmbuild/SOURCES/${NAME}-${VERSION}.tar.gz" "$STAGE"
+          rm -rf "$STAGE"
+
+          cp dist/../tools/../cde-web-navigator.spec rpmbuild/SPECS/ 2>/dev/null || \
+          cat > rpmbuild/SPECS/${NAME}.spec << 'SPEC'
+          Name:           cde-web-navigator
+          Version:        4.0
+          Release:        1
+          Summary:        Retro CDE/Motif browser shell for Chrome
+          License:        GPL-3.0
+          BuildArch:      noarch
+          Source0:        %{name}-%{version}.tar.gz
+
+          %description
+          CDE Web Navigator by Gabriele Risso. Icons from Chicago95.
+
+          %prep
+          %autosetup
+
+          %install
+          mkdir -p %{buildroot}/opt/%{name}
+          cp -r extension launch.sh README.md LICENSE %{buildroot}/opt/%{name}/
+          chmod +x %{buildroot}/opt/%{name}/launch.sh
+          mkdir -p %{buildroot}/usr/bin
+          echo '#!/bin/bash' > %{buildroot}/usr/bin/%{name}
+          echo 'exec bash /opt/%{name}/launch.sh "$@"' >> %{buildroot}/usr/bin/%{name}
+          chmod +x %{buildroot}/usr/bin/%{name}
+          mkdir -p %{buildroot}/usr/share/icons/hicolor/128x128/apps
+          cp extension/icons/ext-128.png %{buildroot}/usr/share/icons/hicolor/128x128/apps/%{name}.png
+          mkdir -p %{buildroot}/usr/share/applications
+          echo '[Desktop Entry]' > %{buildroot}/usr/share/applications/%{name}.desktop
+          echo 'Name=CDE Web Navigator' >> %{buildroot}/usr/share/applications/%{name}.desktop
+          echo 'Exec=cde-web-navigator %%U' >> %{buildroot}/usr/share/applications/%{name}.desktop
+          echo 'Icon=cde-web-navigator' >> %{buildroot}/usr/share/applications/%{name}.desktop
+          echo 'Terminal=false' >> %{buildroot}/usr/share/applications/%{name}.desktop
+          echo 'Type=Application' >> %{buildroot}/usr/share/applications/%{name}.desktop
+          echo 'Categories=Network;WebBrowser;' >> %{buildroot}/usr/share/applications/%{name}.desktop
+
+          %files
+          /opt/%{name}
+          /usr/bin/%{name}
+          /usr/share/applications/%{name}.desktop
+          /usr/share/icons/hicolor/128x128/apps/%{name}.png
+          SPEC
+
+          rpmbuild --define "_topdir $(pwd)/rpmbuild" -bb rpmbuild/SPECS/${NAME}.spec
+          cp rpmbuild/RPMS/noarch/*.rpm "dist/${NAME}-${VERSION}-linux-x86_64.rpm"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-rpm-package
+          path: dist/*.rpm
+
+  # ────────────────────────────────────────────────────
+  # macOS DMG
+  # ────────────────────────────────────────────────────
+  macos-dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build macOS .dmg
+        run: |
+          set -e
+          NAME="cde-web-navigator"
+          VERSION="4.0"
+          mkdir -p dist
+
+          # Create .app bundle
+          APP="dist/dmg-stage/CDE Web Navigator.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+          cat > "$APP/Contents/MacOS/launch" << 'LAUNCH'
+          #!/bin/bash
+          DIR="$(cd "$(dirname "$0")/../../.." && pwd)"
+          exec bash "$DIR/launch.sh" "$@"
+          LAUNCH
+          chmod +x "$APP/Contents/MacOS/launch"
+
+          cp extension/icons/ext-128.png "$APP/Contents/Resources/icon.png"
+
+          # Convert to .icns
+          ICONSET="$APP/Contents/Resources/icon.iconset"
+          mkdir -p "$ICONSET"
+          for s in 16 32 64 128 256; do
+            sips -z $s $s extension/icons/ext-128.png --out "$ICONSET/icon_${s}x${s}.png"
+          done
+          for s in 16 32 64 128; do
+            d=$((s*2)); sips -z $d $d extension/icons/ext-128.png --out "$ICONSET/icon_${s}x${s}@2x.png"
+          done
+          iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/icon.icns"
+          rm -rf "$ICONSET"
+
+          cat > "$APP/Contents/Info.plist" << PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>CDE Web Navigator</string>
+            <key>CFBundleIdentifier</key><string>com.gabrielerisso.cde-web-navigator</string>
+            <key>CFBundleVersion</key><string>${VERSION}</string>
+            <key>CFBundleExecutable</key><string>launch</string>
+            <key>CFBundleIconFile</key><string>icon</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+          </dict></plist>
+          PLIST
+
+          # Copy support files next to .app
+          cp -r extension install.sh launch.sh README.md LICENSE "dist/dmg-stage/"
+          chmod +x "dist/dmg-stage/install.sh" "dist/dmg-stage/launch.sh"
+          ln -s /Applications "dist/dmg-stage/Applications"
+
+          # Create DMG
+          hdiutil create \
+            -volname "CDE Web Navigator" \
+            -srcfolder "dist/dmg-stage" \
+            -ov -format UDZO \
+            "dist/${NAME}-${VERSION}-macos.dmg"
+
+          # Also tar.gz
+          mkdir -p "dist/tar-stage/${NAME}-${VERSION}"
+          cp -r dist/dmg-stage/* "dist/tar-stage/${NAME}-${VERSION}/" 2>/dev/null || true
+          rm -f "dist/tar-stage/${NAME}-${VERSION}/Applications"
+          cd dist/tar-stage && tar czf "../${NAME}-${VERSION}-macos.tar.gz" "${NAME}-${VERSION}" && cd ../..
+          rm -rf dist/dmg-stage dist/tar-stage
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-packages
+          path: |
+            dist/*.dmg
+            dist/*-macos.tar.gz
+
+  # ────────────────────────────────────────────────────
+  # Create GitHub Release
+  # ────────────────────────────────────────────────────
+  release:
+    needs: [linux-deb, linux-rpm, macos-dmg]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: packages
+
+      - name: List packages
+        run: ls -lh packages/
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "CDE Web Navigator ${{ github.ref_name }}"
+          body: |
+            ## CDE Web Navigator ${{ github.ref_name }}
+
+            Retro CDE/Motif browser shell for Google Chrome.
+
+            **Created by Gabriele Risso**
+            Inspired by CDE (Common Desktop Environment), OSF/Motif, and Netscape Navigator.
+            Icons from Chicago95 by grassmunk.
+
+            ### Installation
+
+            | Platform | Package | Install |
+            |----------|---------|---------|
+            | **Any (Chrome extension only)** | `.zip` | chrome://extensions → Load unpacked |
+            | **Debian/Ubuntu** | `.deb` | `sudo dpkg -i cde-web-navigator-*.deb` |
+            | **Fedora/RHEL** | `.rpm` | `sudo rpm -i cde-web-navigator-*.rpm` |
+            | **Arch Linux** | `.pkg.tar.zst` | `sudo pacman -U cde-web-navigator-*.pkg.tar.zst` |
+            | **macOS** | `.dmg` | Open DMG, drag to Applications |
+            | **Any Linux** | `.tar.gz` | Extract, run `./install.sh` |
+
+            After installing, load the extension once in Chrome:
+            1. Open `chrome://extensions`
+            2. Enable Developer mode
+            3. Click "Load unpacked" → select the `extension/` folder
+
+            ### Features
+            - Full CDE/Motif 3D beveled interface
+            - Menu bar, toolbar, tab bar, status bar
+            - 132 CDE color themes with live switching
+            - All Chrome features accessible from retro menus
+            - Customizable toolbar (right-click to configure)
+            - Works on Linux and macOS
+
+          files: packages/*
+          draft: false
+          prerelease: false

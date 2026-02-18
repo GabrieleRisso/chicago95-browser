@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Rusty Chrome — New Tab</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Fira Sans", "Helvetica", "Arial", sans-serif; font-size: 13px; overflow: auto; }
+  .raised { border-top: 2px solid var(--ts); border-left: 2px solid var(--ts); border-bottom: 2px solid var(--bs); border-right: 2px solid var(--bs); }
+
+  .welcome { max-width: 700px; margin: 30px auto; padding: 16px; background: var(--bg); color: var(--fg); }
+  .welcome h1 { font-size: 18px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+  .welcome h1 img { width: 28px; height: 28px; image-rendering: pixelated; }
+  .welcome p { margin: 6px 0; line-height: 1.4; font-size: 12px; }
+
+  .search-box { max-width: 700px; margin: 12px auto; padding: 10px; background: var(--bg); color: var(--fg); display: flex; align-items: center; gap: 6px; }
+  .search-box label { font-weight: bold; font-size: 12px; white-space: nowrap; }
+  .search-box input { flex: 1; height: 22px; background: var(--bg-text); color: var(--fg-text); border: 2px inset var(--bs-text); padding: 0 6px; font-size: 12px; font-family: "Fira Code", monospace; outline: none; }
+  .search-box button { height: 22px; padding: 0 10px; background: var(--bg); color: var(--fg); border: 2px outset var(--ts); cursor: pointer; font-size: 11px; }
+  .search-box button:active { border-style: inset; }
+
+  .quick-links { max-width: 700px; margin: 12px auto; padding: 10px; background: var(--bg); color: var(--fg); }
+  .quick-links h3 { font-size: 12px; margin-bottom: 6px; padding-bottom: 3px; border-bottom: 1px solid var(--bs); }
+  .links-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+  .link-item { display: flex; align-items: center; gap: 5px; padding: 5px; cursor: pointer; text-decoration: none; color: var(--fg); border: 2px outset var(--ts); background: var(--bg); font-size: 11px; }
+  .link-item:hover { background: var(--bg-hi); color: var(--fg-hi); }
+  .link-item:active { border-style: inset; }
+  .link-item img { width: 14px; height: 14px; }
+
+  .panels { max-width: 700px; margin: 12px auto; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .panel { padding: 10px; background: var(--bg); color: var(--fg); }
+  .panel h3 { font-size: 12px; margin-bottom: 5px; padding-bottom: 3px; border-bottom: 1px solid var(--bs); }
+  .panel ul { list-style: none; }
+  .panel li { padding: 2px 5px; cursor: pointer; font-size: 11px; border: 1px solid transparent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .panel li:hover { background: var(--bg-hi); color: var(--fg-hi); }
+  .panel li a { text-decoration: none; color: inherit; display: block; }
+</style>
+</head>
+<body>
+  <div class="welcome raised">
+    <h1><img src="icons/globe-24.png" alt="">Rusty Chrome</h1>
+    <p>Your retro CDE/Motif browser. Use the toolbar above or search below. Right-click the toolbar to customize.</p>
+  </div>
+
+  <div class="search-box raised">
+    <label>Search:</label>
+    <input type="text" id="search-input" placeholder="Search the web or enter URL…" autofocus>
+    <button id="search-btn">Go</button>
+  </div>
+
+  <div class="quick-links raised" id="top-sites-panel">
+    <h3>Frequently Visited</h3>
+    <div class="links-grid" id="top-sites"></div>
+  </div>
+
+  <div class="panels">
+    <div class="panel raised" id="bookmarks-panel">
+      <h3>Bookmarks</h3>
+      <ul id="bookmarks"></ul>
+    </div>
+    <div class="panel raised" id="history-panel">
+      <h3>Recent History</h3>
+      <ul id="history"></ul>
+    </div>
+  </div>
+
+  <script src="theme-colors.js"></script>
+  <script src="newtab.js"></script>
+</body>
+</html>

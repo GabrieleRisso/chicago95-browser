@@ -1,0 +1,17 @@
+dist/
+*.zip
+*.crx
+*.pem
+*.deb
+*.rpm
+*.pkg.tar.zst
+*.dmg
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
+.idea/
+rpmbuild/
